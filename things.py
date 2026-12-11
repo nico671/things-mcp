@@ -77,11 +77,12 @@ def build_add_url(payload: AddPayload) -> str:
 
 async def execute_url(url: str, callbacks: CallbackState) -> CallbackResult:
     """Open an internally built Things URL and wait for its callback."""
+    callback_base_url = await callbacks.callback_base_url()
     request_id = secrets.token_urlsafe(24)
     future = asyncio.get_running_loop().create_future()
     callbacks.pending[request_id] = future
     callback_urls = {
-        f"x-{outcome}": f"{callbacks.base_url}/callbacks/{request_id}/{outcome}"
+        f"x-{outcome}": f"{callback_base_url}/callbacks/{request_id}/{outcome}"
         for outcome in ("success", "error", "cancel")
     }
     separator = "&" if "?" in url else "?"
@@ -90,6 +91,7 @@ async def execute_url(url: str, callbacks: CallbackState) -> CallbackResult:
     try:
         process = await asyncio.create_subprocess_exec(
             "/usr/bin/open",
+            "-g",
             command_url,
             stdout=asyncio.subprocess.DEVNULL,
             stderr=asyncio.subprocess.DEVNULL,
