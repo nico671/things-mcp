@@ -10,8 +10,8 @@ from mcp.server.mcpserver.exceptions import ToolError
 from pydantic import BaseModel, Field
 
 from callbacks import CallbackResult, CallbackState, callback_lifespan
-from read_models import SearchRequest, SearchResult
-from reads import search
+from read_models import ProjectListResult, SearchRequest, SearchResult
+from reads import read_projects, search
 
 mcp = MCPServer("things-mcp", lifespan=callback_lifespan)
 
@@ -158,3 +158,14 @@ async def search_todos(payload: SearchRequest) -> SearchResult:
     details are not available through this reader yet.
     """
     return await search(payload)
+
+
+@mcp.tool()
+async def list_projects() -> ProjectListResult:
+    """Find open Things projects and their child to-dos.
+
+    Use the stable project ID to distinguish projects with the same title.
+    Area name and ID are null for projects without a parent area. Check
+    unavailable_fields for headings and schedule details AppleScript cannot read.
+    """
+    return await read_projects()

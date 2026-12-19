@@ -5,12 +5,14 @@ property dayFormatter : missing value
 property timestampFormatter : missing value
 
 on run argv
+    set dayFormatter to my makeFormatter("yyyy-MM-dd")
+    set timestampFormatter to my makeFormatter("yyyy-MM-dd'T'HH:mm:ssXXX")
+    if argv is {"projects"} then return my jsonText(my projectResponse())
+
     if (count of argv) is not 3 then error "Expected list name, parent ID, and creation day."
     set scopeList to item 1 of argv
     set scopeParent to item 2 of argv
     set scopeDay to item 3 of argv
-    set dayFormatter to my makeFormatter("yyyy-MM-dd")
-    set timestampFormatter to my makeFormatter("yyyy-MM-dd'T'HH:mm:ssXXX")
 
     set cutoffDate to missing value
     if scopeDay is not "" then
@@ -53,20 +55,51 @@ on run argv
     set responseObject to current application's NSMutableDictionary's dictionary()
     responseObject's setObject_forKey_(exportedItems, "items")
     responseObject's setObject_forKey_(exportedItems's |count|(), "candidate_count")
-    set jsonData to current application's NSJSONSerialization's dataWithJSONObject_options_error_(responseObject, 0, missing value)
-    if jsonData is missing value then error "Could not serialize Things records."
-    return (current application's NSString's alloc()'s initWithData_encoding_(jsonData, current application's NSUTF8StringEncoding)) as text
+    return my jsonText(responseObject)
 end run
+
+on projectResponse()
+    tell application "Things3" to set candidates to get (projects whose status is open)
+    set exportedProjects to current application's NSMutableArray's array()
+    repeat with projectRef in candidates
+        set projectRecord to my recordForProject(contents of projectRef)
+        if projectRecord is not missing value then exportedProjects's addObject:projectRecord
+    end repeat
+    set responseObject to current application's NSMutableDictionary's dictionary()
+    responseObject's setObject_forKey_(exportedProjects, "items")
+    return responseObject
+end projectResponse
+
+on recordForProject(projectRef)
+    set areaName to my nullValue()
+    set areaID to my nullValue()
+    tell application "Things3"
+        -- The project can close after collection selection.
+        if status of projectRef is not open then return missing value
+        set parentArea to area of projectRef
+        if parentArea is not missing value then
+            set areaName to my textValue(name of parentArea)
+            set areaID to id of parentArea
+        end if
+        set children to get to dos of projectRef
+    end tell
+
+    set outputItem to my recordForItem(projectRef, "open")
+    set exportedChildren to current application's NSMutableArray's array()
+    repeat with childRef in children
+        exportedChildren's addObject:(my recordForTodo(contents of childRef))
+    end repeat
+    outputItem's setObject_forKey_(areaName, "area")
+    outputItem's setObject_forKey_(areaID, "area_id")
+    outputItem's setObject_forKey_(exportedChildren, "items")
+    return outputItem
+end recordForProject
 
 on recordForTodo(todoRef)
     set projectName to my nullValue()
     set areaName to my nullValue()
     set parentID to my nullValue()
     tell application "Things3"
-        set taskID to id of todoRef
-        set taskTitle to my textValue(name of todoRef)
-        set taskNotes to my textValue(notes of todoRef)
-        set tagNames to get name of every tag of todoRef
         set nativeStatus to status of todoRef
         if nativeStatus is completed then
             set statusName to "completed"
@@ -77,12 +110,6 @@ on recordForTodo(todoRef)
         else
             error "Unknown Things status."
         end if
-        set activationDay to activation date of todoRef
-        set deadlineDay to due date of todoRef
-        set createdAt to creation date of todoRef
-        set modifiedAt to modification date of todoRef
-        set completedAt to completion date of todoRef
-        set canceledAt to cancellation date of todoRef
 
         set taskProject to project of todoRef
         if taskProject is not missing value then
@@ -98,11 +125,32 @@ on recordForTodo(todoRef)
         end if
     end tell
 
+    set outputItem to my recordForItem(todoRef, statusName)
+    outputItem's setObject_forKey_(projectName, "project")
+    outputItem's setObject_forKey_(areaName, "area")
+    outputItem's setObject_forKey_(parentID, "list_id")
+    return outputItem
+end recordForTodo
+
+on recordForItem(itemRef, statusName)
+    tell application "Things3"
+        set itemID to id of itemRef
+        set itemTitle to my textValue(name of itemRef)
+        set itemNotes to my textValue(notes of itemRef)
+        set tagNames to get name of every tag of itemRef
+        set activationDay to activation date of itemRef
+        set deadlineDay to due date of itemRef
+        set createdAt to creation date of itemRef
+        set modifiedAt to modification date of itemRef
+        set completedAt to completion date of itemRef
+        set canceledAt to cancellation date of itemRef
+    end tell
+
     set outputItem to current application's NSMutableDictionary's dictionary()
     set tagArray to current application's NSArray's arrayWithArray:tagNames
-    outputItem's setObject_forKey_(taskID, "id")
-    outputItem's setObject_forKey_(taskTitle, "title")
-    outputItem's setObject_forKey_(taskNotes, "notes")
+    outputItem's setObject_forKey_(itemID, "id")
+    outputItem's setObject_forKey_(itemTitle, "title")
+    outputItem's setObject_forKey_(itemNotes, "notes")
     outputItem's setObject_forKey_(tagArray, "tags")
     outputItem's setObject_forKey_(statusName, "status")
     outputItem's setObject_forKey_(my dateValue(activationDay, true), "activation_date")
@@ -111,11 +159,14 @@ on recordForTodo(todoRef)
     outputItem's setObject_forKey_(my dateValue(modifiedAt, false), "modification_date")
     outputItem's setObject_forKey_(my dateValue(completedAt, false), "completion_date")
     outputItem's setObject_forKey_(my dateValue(canceledAt, false), "cancellation_date")
-    outputItem's setObject_forKey_(projectName, "project")
-    outputItem's setObject_forKey_(areaName, "area")
-    outputItem's setObject_forKey_(parentID, "list_id")
     return outputItem
-end recordForTodo
+end recordForItem
+
+on jsonText(responseObject)
+    set jsonData to current application's NSJSONSerialization's dataWithJSONObject_options_error_(responseObject, 0, missing value)
+    if jsonData is missing value then error "Could not serialize Things records."
+    return (current application's NSString's alloc()'s initWithData_encoding_(jsonData, current application's NSUTF8StringEncoding)) as text
+end jsonText
 
 on makeFormatter(formatString)
     set formatter to current application's NSDateFormatter's alloc()'s init()
