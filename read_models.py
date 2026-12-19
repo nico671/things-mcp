@@ -4,6 +4,12 @@ from typing import Annotated, Literal
 from pydantic import BaseModel, ConfigDict, Field, StrictBool, model_validator
 
 
+TODO_UNAVAILABLE_FIELDS = (
+    "checklist_items", "heading", "reminder_date", "evening",
+    "start", "is_inbox", "is_logged",
+)
+
+
 class TextFilter(BaseModel):
     """Compare the title or notes with text."""
 
@@ -191,6 +197,38 @@ class TodoRecord(BaseModel):
         return value
 
 
+class ProjectRecord(BaseModel):
+    """A project that was open when Things read its status."""
+
+    id: str = Field(min_length=1)
+    title: str
+    notes: str
+    tags: list[str]
+    area: str | None
+    area_id: str | None
+    status: Literal["open"]
+    completed: Literal[False] = False
+    canceled: Literal[False] = False
+    activation_date: date | None = Field(description="Known activation day for the project.")
+    deadline_date: date | None
+    creation_date: datetime
+    modification_date: datetime
+    completion_date: datetime | None
+    cancellation_date: datetime | None
+    items: list[TodoRecord] = Field(description="Child to-dos exposed by Things AppleScript.")
+
+
+class ProjectListResult(BaseModel):
+    items: list[ProjectRecord]
+    unavailable_fields: list[str] = Field(
+        default_factory=lambda: [
+            "headings", "reminder_date", "evening", "start",
+            *(f"items.{field}" for field in TODO_UNAVAILABLE_FIELDS),
+        ],
+        description="Project fields and child to-do fields that this reader cannot supply.",
+    )
+
+
 class ReadBatch(BaseModel):
     """Records from the native collection before detailed Python filtering."""
 
@@ -214,9 +252,6 @@ class SearchResult(BaseModel):
         default=False, description="AppleScript reads have no artificial result cap.",
     )
     unavailable_fields: list[str] = Field(
-        default_factory=lambda: [
-            "checklist_items", "heading", "reminder_date", "evening",
-            "start", "is_inbox", "is_logged",
-        ],
+        default_factory=lambda: list(TODO_UNAVAILABLE_FIELDS),
         description="Fields not read by this backend; their null values mean unknown.",
     )

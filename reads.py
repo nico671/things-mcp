@@ -5,12 +5,13 @@ from datetime import datetime
 from pathlib import Path
 
 from mcp.server.mcpserver.exceptions import ToolError
-from pydantic import ValidationError
+from pydantic import BaseModel, ValidationError
 
 from read_models import (
     CompletionFilter,
     ContainerFilter,
     DateFilter,
+    ProjectListResult,
     ReadBatch,
     SearchRequest,
     SearchResult,
@@ -33,16 +34,14 @@ DATE_OPERATORS = {
 }
 
 
-async def read_candidates(scope: SearchScope) -> ReadBatch:
-    """Read JSON from a bundled script; scope values are arguments, not code."""
+async def _read_script[Result: BaseModel](result_model: type[Result], *args: str) -> Result:
+    """Pass values as script arguments and validate the JSON response."""
     process = None
     try:
         process = await asyncio.create_subprocess_exec(
             "/usr/bin/osascript",
             str(READ_SCRIPT),
-            scope.list_name or "",
-            scope.parent_id or "",
-            scope.created_on_or_after.isoformat() if scope.created_on_or_after else "",
+            *args,
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.PIPE,
         )
@@ -55,7 +54,7 @@ async def read_candidates(scope: SearchScope) -> ReadBatch:
                 f"AppleScript could not read Things (exit {process.returncode}): "
                 f"{detail}. Check Automation access; see docs/applescript.md."
             )
-        return ReadBatch.model_validate_json(output)
+        return result_model.model_validate_json(output)
     except TimeoutError as exc:
         raise ToolError(
             "Timed out reading Things through AppleScript after 30 seconds."
@@ -72,6 +71,19 @@ async def read_candidates(scope: SearchScope) -> ReadBatch:
             with suppress(ProcessLookupError):
                 process.kill()
             await process.communicate()
+
+
+async def read_candidates(scope: SearchScope) -> ReadBatch:
+    return await _read_script(
+        ReadBatch,
+        scope.list_name or "",
+        scope.parent_id or "",
+        scope.created_on_or_after.isoformat() if scope.created_on_or_after else "",
+    )
+
+
+async def read_projects() -> ProjectListResult:
+    return await _read_script(ProjectListResult, "projects")
 
 
 def matches_filter(item: TodoRecord, condition: TodoFilter) -> bool:
